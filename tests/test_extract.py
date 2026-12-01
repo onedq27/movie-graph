@@ -113,3 +113,43 @@ def test_site_wide_blurb_is_not_a_description(tmp_path):
     a, b = load_items(p)
     assert a.description == ""
     assert b.description == "GEMOVIE-ზე ნაჩვენები ამბავი"
+
+
+def new_rec(kind, pid, name, alt, slug, **entity):
+    """A record as g.movie serves it: plain Georgian name, original title in alternateName."""
+    url = f"https://g.movie/{kind}/{pid}/{slug}"
+    ent = {"@type": "TVSeries" if kind == "serial" else "Movie", "url": url, "name": name,
+           "alternateName": alt, "description": "აღწერა", "genre": ["დრამა"], "image": "https://img/x.jpg"}
+    ent.update(entity)
+    return {"key": f"{kind}:{pid}", "type": kind, "id": pid, "url": url, "lastmod": "", "status": "ok", "entity": ent}
+
+
+def test_new_site_titles_come_from_name_and_alternate_name(tmp_path):
+    p = write(tmp_path, [new_rec("serial", 48877, "ტალსას მეფე", "Tulsa King", "tulsa-king-qartulad-2022")])
+    (it,) = load_items(p)
+    assert (it.title_ka, it.title_en, it.year, it.type) == ("ტალსას მეფე", "Tulsa King", 2022, "serial")
+    assert it.url == "https://g.movie/serial/48877/tulsa-king-qartulad-2022"
+
+
+def test_new_site_alternate_name_is_unescaped_and_optional(tmp_path):
+    p = write(tmp_path, [new_rec("movie", 1, "ტომი &amp; ჯერი", "Tom &amp; Jerry", "a-qartulad-2000"),
+                         new_rec("movie", 2, "უსახელო", None, "b-qartulad-2001")])
+    a, b = load_items(p)
+    assert (a.title_ka, a.title_en) == ("ტომი & ჯერი", "Tom & Jerry")
+    assert (b.title_ka, b.title_en) == ("უსახელო", "")
+
+
+def test_old_format_name_wins_over_alternate_name(tmp_path):
+    p = write(tmp_path, [rec("movie", 1894, name="რკინის კაცი ქართულად | Iron Man qartulad - GEMOVIE.TV",
+                             alternateName="Something Else")])
+    (it,) = load_items(p)
+    assert it.title_en == "Iron Man"
+
+
+def test_new_site_blurb_is_not_a_description(tmp_path):
+    blurb = ("უახლესი ფილმები და სერიალები ქართულად 4K ხარისხში. რეიტინგული ანიმეები ქართული, "
+             "ინგლისური და რუსული გახმოვანებით.")
+    p = write(tmp_path, [new_rec("movie", 50612, "ლულუს ომი", "La Guerre des Lulus", "x-qartulad-2023",
+                                 description=blurb)])
+    (it,) = load_items(p)
+    assert it.description == ""

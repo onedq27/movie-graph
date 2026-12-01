@@ -1,4 +1,4 @@
-"""Download gemovie.tv movie/serial pages and keep only their structured data.
+"""Download g.movie (formerly gemovie.tv) movie/serial pages and keep only their structured data.
 
 Usage: python3 pipeline/scrape.py [--limit N] [--rate 3.0] [--workers 4]
 
@@ -27,13 +27,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "raw" / "pages.jsonl"
 SITEMAPS = {
-    "movie": "https://gemovie.tv/movie_sitemap.xml",
-    "serial": "https://gemovie.tv/serial_sitemap.xml",
+    "movie": "https://g.movie/movie_sitemap.xml",
+    "serial": "https://g.movie/serial_sitemap.xml",
 }
 UA = "Mozilla/5.0 (compatible; movie-graph/1.0)"
 FINAL = {"ok", "no_ld", "http_404", "http_410"}
 URL_RE = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]*)</lastmod>)?", re.S)
-PAGE_RE = re.compile(r"https://gemovie\.tv/(movie|serial)/(\d+)/")
+# The site moved from gemovie.tv to g.movie in November 2026; the old domain redirects.
+PAGE_RE = re.compile(r"https://(?:g\.movie|gemovie\.tv)/(movie|serial)/(\d+)/")
 LD_RE = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 ENTITY_TYPES = {"Movie", "TVEpisode", "TVSeries"}
 
@@ -72,6 +73,26 @@ def parse_sitemap(xml):
         m = PAGE_RE.match(loc.strip())
         if m:
             pages.append((m.group(1), int(m.group(2)), loc.strip(), (lastmod or "").strip()))
+    return pages
+
+
+class EmptySitemap(RuntimeError):
+    """A sitemap listed no movie/serial pages we recognise."""
+
+
+def read_sitemaps(fetcher):
+    """Return the pages of every sitemap. Raises EmptySitemap when one of them
+    has no recognisable pages: that means the site changed (new domain, new URL
+    shape, an error page), and carrying on would treat every stored title as
+    removed."""
+    pages = []
+    for kind, sm in SITEMAPS.items():
+        found = parse_sitemap(fetcher(sm))
+        print(f"sitemap {kind}: {len(found)} pages", flush=True)
+        if not found:
+            raise EmptySitemap(f"no movie/serial pages recognised in the {kind} sitemap {sm}; "
+                               "the site's domain or URL format has probably changed")
+        pages.extend(found)
     return pages
 
 
@@ -136,11 +157,11 @@ def main():
     args = ap.parse_args()
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    pages = []
-    for kind, sm in SITEMAPS.items():
-        found = parse_sitemap(fetch(sm))
-        print(f"sitemap {kind}: {len(found)} pages", flush=True)
-        pages.extend(found)
+    try:
+        pages = read_sitemaps(fetch)
+    except EmptySitemap as e:
+        print(f"error: {e}; nothing fetched, stored data left untouched", file=sys.stderr)
+        return 1
     (OUT.parent / "sitemap_keys.json").write_text(
         json.dumps([f"{k}:{i}" for k, i, _, _ in pages]), encoding="utf-8")
 

@@ -16,8 +16,9 @@ _EN_SUFFIX_RE = re.compile(r"\s+qartulad\s*$", re.I)
 _YEAR_RE = re.compile(r"-(\d{4})/?$")
 # Pages without a description of their own carry the site-wide meta description
 # ("GEMOVIE | ჯიმუვი - უახლესი ფილმები ქართულად 4K ხარისხში. ..."). That is not a
-# plot, so it counts as "no description".
-_SITE_BLURB_RE = re.compile(r"^\s*GEMOVIE\s*\|", re.I)
+# plot, so it counts as "no description". Since the move to g.movie the blurb
+# starts "უახლესი ფილმები და სერიალები ქართულად 4K ხარისხში. ...".
+_SITE_BLURB_RE = re.compile(r"^\s*(?:GEMOVIE\s*\||უახლესი ფილმები და სერიალები ქართულად 4K ხარისხში)", re.I)
 
 
 @dataclass
@@ -76,6 +77,8 @@ def _to_item(rec) -> Item | None:
     if rec.get("type") not in TYPES or not isinstance(rec.get("id"), int):
         return None
     title_ka, title_en = parse_name(entity.get("name"))
+    if not title_en:  # g.movie: "name" is the Georgian title, the original one is in "alternateName"
+        title_en = _text(entity.get("alternateName"))
     if not title_ka and not title_en:
         return None
     url = rec.get("url") or entity.get("url")
