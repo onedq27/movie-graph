@@ -30,7 +30,8 @@ All files live in `app/data/`. `{set}` is `movie` or `serial`. Position `p` is a
 - `meta.json`: `{"version": "<UTC yyyymmddThhmm>", "genres": ["დრამა", ...], "sets": {"movie": {"count": N, "chunkSize": 500, "chunks": K}, "serial": {...}}}`. `genres` is sorted by frequency, descending.
 - `{set}.index.json` (columnar, equal-length arrays): `{"id": [int], "ka": [str], "en": [str], "year": [int, 0 if unknown], "g": [[genre index into meta.genres]], "nd": [0|1]}`.
 - `{set}.nb.json`: `{"n": [[p, ...]], "s": [[int 0–100, ...]]}` — for each item up to 30 neighbour positions, best first, with matching scores.
-- `{set}.d.{k}.json` where `k = floor(p / 500)`: `{"desc": [str], "img": [str], "url": [str]}`; item `p` is at `p % 500`.
+- `{set}.d.{k}.json` where `k = floor(p / 500)`: `{"desc": [str], "img": [str], "url": [str], "imdb": [float 0–10 | null], "imdbId": ["tt…" | ""]}`; item `p` is at `p % 500`.
+- `{set}.people.json`: `{"ka": [str], "en": [str], "cast": [[person, ...]], "dir": [[person, ...]]}` — every person once (`ka` = name as the site shows it, `en` = original name or `""`), most frequent first; `cast` (up to 10, billing order) and `dir` (directors; creators for a serial) have one entry per position `p` holding indexes into `ka`/`en`. Loaded after the index; search and the panel work without it.
 
 App fetches data files as `data/<name>?v=<meta.version>`; `meta.json` itself is fetched without a version.
 

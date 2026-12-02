@@ -6,6 +6,7 @@ let meta = null;
 const setCache = new Map();    // set -> Promise<{index, nb}>
 const chunkCache = new Map();  // `${set}.${k}` -> Promise<{desc, img, url}>
 const xyCache = new Map();     // set -> Promise<{x, y}>
+const peopleCache = new Map(); // set -> Promise<{ka, en, cast, dir}>
 
 /** [chunk number, offset inside the chunk] for position p. */
 export function chunkOf(p, chunkSize) {
@@ -87,6 +88,25 @@ export function loadXY(set) {
   });
 }
 
+/**
+ * Directors and cast: {ka: [name], en: [original name or ''], cast: [[person]], dir: [[person]]},
+ * cast/dir having one entry per position. Fetched after the index: search and the panel work without it.
+ */
+export function loadPeople(set) {
+  return memo(peopleCache, set, async () => {
+    const m = meta || await loadMeta();
+    const [{ index }, people] = await Promise.all([
+      loadSet(set),
+      getJson(dataUrl(`${set}.people.json`, m.version)),
+    ]);
+    const n = index.id.length;
+    const ok = people && Array.isArray(people.ka) && Array.isArray(people.en) && people.ka.length === people.en.length
+      && Array.isArray(people.cast) && Array.isArray(people.dir) && people.cast.length === n && people.dir.length === n;
+    if (!ok) throw new Error(`${set}.people.json: unexpected shape`);
+    return people;
+  });
+}
+
 export async function loadDetail(set, p) {
   const m = meta || await loadMeta();
   const size = (m.sets[set] && m.sets[set].chunkSize) || 500;
@@ -96,5 +116,7 @@ export async function loadDetail(set, p) {
     desc: chunk.desc[off] || '',
     img: chunk.img[off] || '',
     url: chunk.url[off] || '',
+    imdb: chunk.imdb && typeof chunk.imdb[off] === 'number' ? chunk.imdb[off] : null,
+    imdbId: (chunk.imdbId && chunk.imdbId[off]) || '',
   };
 }

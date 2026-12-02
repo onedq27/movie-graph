@@ -1,7 +1,7 @@
 // Detail panel (side column on desktop, bottom sheet on phones).
 // Every scraped string goes in through textContent / attribute setters.
 
-import { loadDetail } from './data.js';
+import { loadDetail, loadPeople } from './data.js';
 import { genreColor } from './graph.js';
 
 const tokens = new WeakMap();
@@ -23,6 +23,26 @@ export function safeHttpUrl(value) {
   }
 }
 
+/** Link to a title's IMDb page, or '' when the id is not a plain IMDb title id. */
+export function imdbUrl(id) {
+  return /^tt\d+$/.test(String(id || '')) ? `https://www.imdb.com/title/${id}/` : '';
+}
+
+/** "6.6", "7.0"; '' when there is no rating. */
+export function imdbText(rating) {
+  return typeof rating === 'number' && rating > 0 && rating <= 10 ? rating.toFixed(1) : '';
+}
+
+/** Names of the people at `list` (positions in the people table), as the panel shows them. */
+export function peopleNames(people, list) {
+  const out = [];
+  for (const i of list || []) {
+    const name = people.ka[i] || people.en[i];
+    if (name) out.push({ name, alt: people.ka[i] && people.en[i] ? people.en[i] : '' });
+  }
+  return out;
+}
+
 /** TMDB serves multi-megabyte originals; ask for a phone-sized rendition instead. */
 export function posterUrl(value) {
   const url = safeHttpUrl(value);
@@ -32,10 +52,11 @@ export function posterUrl(value) {
 /**
  * @param {HTMLElement} root
  * @param {{set:string, p:number, index:object, meta:object, noDescription:boolean,
- *          onRecentre?:(p:number)=>void, score?:number|null, isCenter?:boolean}} o
+ *          onRecentre?:(p:number)=>void, onPerson?:(name:string)=>void,
+ *          score?:number|null, isCenter?:boolean}} o
  */
 export function showPanel(root, o) {
-  const { set, p, index, meta, noDescription, onRecentre, score = null, isCenter = false } = o;
+  const { set, p, index, meta, noDescription, onRecentre, onPerson, score = null, isCenter = false } = o;
   const token = {};
   tokens.set(root, token);
   const alive = () => tokens.get(root) === token;
@@ -87,10 +108,14 @@ export function showPanel(root, o) {
   const body = el('div', 'panel-desc');
   frag.append(body);
 
+  // director and cast: filled in when the people table arrives
+  const credits = el('div', 'credits');
+  frag.append(credits);
+
   // actions
   const actions = el('div', 'panel-actions');
   const watch = el('a', 'btn primary watch');
-  watch.append(el('span', null, 'უყურე gemovie.tv-ზე'));
+  watch.append(el('span', null, 'უყურე g.movie-ზე'));
   watch.target = '_blank';
   watch.rel = 'noopener';
   watch.setAttribute('aria-disabled', 'true');
@@ -124,7 +149,47 @@ export function showPanel(root, o) {
     body.replaceChildren(box);
   }
 
+  function creditRow(label, names) {
+    const row = el('div', 'credit');
+    row.append(el('span', 'credit-label', label));
+    const list = el('span', 'credit-names');
+    for (const { name, alt } of names) {
+      const b = el('button', 'person', name);
+      b.type = 'button';
+      b.title = alt ? `${alt} — ყველა ნამუშევარი` : 'ყველა ნამუშევარი';
+      if (onPerson) b.addEventListener('click', () => onPerson(name));
+      else b.disabled = true;
+      list.append(b);
+    }
+    row.append(list);
+    return row;
+  }
+
+  function showCredits(people) {
+    const rows = [];
+    const dir = peopleNames(people, people.dir[p]);
+    const cast = peopleNames(people, people.cast[p]);
+    if (dir.length) rows.push(creditRow(set === 'serial' ? 'ავტორი' : 'რეჟისორი', dir));
+    if (cast.length) rows.push(creditRow('მსახიობები', cast));
+    credits.replaceChildren(...rows);
+  }
+
+  function showImdb(d) {
+    const href = imdbUrl(d.imdbId);
+    if (!href) return;
+    const a = el('a', 'imdb');
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    const rating = imdbText(d.imdb);
+    a.append(el('span', 'imdb-mark', 'IMDb'));
+    if (rating) a.append(el('span', 'imdb-score', rating));
+    a.setAttribute('aria-label', rating ? `IMDb რეიტინგი ${rating}` : 'IMDb-ის გვერდი');
+    metaLine.append(a);
+  }
+
   function showDetail(d) {
+    showImdb(d);
     if (d.desc) body.replaceChildren(el('p', 'desc', d.desc));
     else if (noDescription) body.replaceChildren();
     else body.replaceChildren(el('p', 'muted', 'აღწერა არ არის.'));
@@ -160,4 +225,6 @@ export function showPanel(root, o) {
     );
   }
   load();
+  // No people file (an older data set, offline before it was cached): the panel simply has no credits.
+  loadPeople(set).then((people) => { if (alive()) showCredits(people); }, () => {});
 }

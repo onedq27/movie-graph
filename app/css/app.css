@@ -399,6 +399,7 @@ main { flex: 1; min-height: 0; position: relative; }
 }
 .row-title { font-weight: 600; }
 .row-sub { color: var(--muted); font-size: 13px; }
+.row-why { color: var(--accent); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-side {
   flex: none;
   min-width: 0;
@@ -673,6 +674,45 @@ main { flex: 1; min-height: 0; position: relative; }
   color: var(--text);
   font-weight: 600;
 }
+.imdb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 2px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+.imdb:hover { border-color: var(--muted); }
+.imdb-mark {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f5c518;
+  color: #000;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.imdb .imdb-mark:only-child { margin-right: -6px; }
+.credits { display: grid; gap: 10px; }
+.credits:empty { display: none; }
+.credit { display: grid; gap: 5px; }
+.credit-label { color: var(--muted); font-size: 12.5px; }
+.credit-names { display: flex; flex-wrap: wrap; gap: 6px; }
+.person {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.person:hover { border-color: var(--accent); }
+.person:disabled { cursor: default; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag {
   display: inline-flex;

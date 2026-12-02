@@ -3,7 +3,12 @@ import json
 import pytest
 
 from pipeline.export import CHUNK_SIZE, export
-from pipeline.extract import Item
+from pipeline.extract import Item, Person
+
+NORTON = Person("ედვარდ ნორტონი", "Edward Norton", 610)
+TYLER = Person("ლივ ტაილერი", "Liv Tyler", 1837)
+NOLAN = Person("Christopher Nolan", "", 525)
+NOID = Person("უცნობი", "", 0)
 
 
 def make(kind, n):
@@ -13,7 +18,10 @@ def make(kind, n):
         items.append(Item(id=10 + i * 2, type=kind, title_ka=f"სათაური {i}", title_en=f"Title {i}",
                           year=0 if i == 1 else 1990 + i % 30, genres=genres[::-1],
                           description="" if i % 7 == 0 else f"აღწერა {i} ...",
-                          image=f"https://img/{i}.jpg", url=f"https://gemovie.tv/{kind}/{10 + i * 2}/x-qartulad-2000"))
+                          image=f"https://img/{i}.jpg", url=f"https://gemovie.tv/{kind}/{10 + i * 2}/x-qartulad-2000",
+                          cast=[NORTON] + ([TYLER] if i % 2 == 0 else []) + ([NOID] if i == 0 else []),
+                          directors=[NOLAN] if i % 5 == 0 else [],
+                          imdb_id=f"tt{i:07d}" if i % 4 else "", imdb_rating=None if i % 3 == 0 else 5 + (i % 40) / 10))
     return items
 
 
@@ -62,7 +70,8 @@ def test_chunks(exported):
         chunk = load(f"movie.d.{k}.json")
         part = items["movie"][k * 500:(k + 1) * 500]
         assert chunk == {"desc": [i.description for i in part], "img": [i.image for i in part],
-                         "url": [i.url for i in part]}
+                         "url": [i.url for i in part], "imdb": [i.imdb_rating for i in part],
+                         "imdbId": [i.imdb_id for i in part]}
     assert not (out / "movie.d.3.json").exists()
     assert len(load("serial.d.0.json")["desc"]) == 4
 
@@ -115,3 +124,37 @@ def test_source_hash_changes_only_when_items_change():
     assert source_hash(base) != source_hash(base + [item(3)])
     assert source_hash(base) != source_hash([item(1), item(2, "other")])
     assert source_hash(base) != source_hash([item(1)])
+
+    def with_extra(**extra):
+        it = item(2)
+        for k, v in extra.items():
+            setattr(it, k, v)
+        return [item(1), it]
+
+    assert source_hash(base) != source_hash(with_extra(cast=[NORTON]))
+    assert source_hash(base) != source_hash(with_extra(directors=[NOLAN]))
+    assert source_hash(base) != source_hash(with_extra(imdb_id="tt0000001"))
+    assert source_hash(base) != source_hash(with_extra(imdb_rating=7.1))
+
+
+def test_people_file(exported):
+    items, out, load = exported
+    for kind in ("movie", "serial"):
+        people = load(f"{kind}.people.json")
+        assert set(people) == {"ka", "en", "cast", "dir"}
+        assert len(people["ka"]) == len(people["en"])
+        assert len(people["cast"]) == len(people["dir"]) == len(items[kind])
+        assert people["ka"][0] == "ედვარდ ნორტონი" and people["en"][0] == "Edward Norton"  # most frequent first
+        assert len(set(zip(people["ka"], people["en"]))) == len(people["ka"])  # every person once
+        for p, it in enumerate(items[kind]):
+            assert [(people["ka"][q], people["en"][q]) for q in people["cast"][p]] == [(c.name, c.alt) for c in it.cast]
+            assert [(people["ka"][q], people["en"][q]) for q in people["dir"][p]] == [(d.name, d.alt) for d in it.directors]
+
+
+def test_people_with_the_same_name_but_different_ids_stay_apart(tmp_path):
+    a, b = make("movie", 2)
+    a.cast, b.cast = [Person("John Smith", "", 1)], [Person("John Smith", "", 2)]
+    a.directors = b.directors = []
+    export({"movie": [a, b], "serial": []}, {"movie": ring(2, 1), "serial": ([], [])}, tmp_path, "v")
+    people = json.loads((tmp_path / "movie.people.json").read_text(encoding="utf-8"))
+    assert people["ka"] == ["John Smith", "John Smith"] and people["cast"] == [[0], [1]]

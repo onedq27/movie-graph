@@ -49,9 +49,21 @@ def parse_name(name):
     return ka, en
 
 
+def people(value, limit=None):
+    """[(name, original name)] from the scraper's slimmed-down person lists."""
+    out = []
+    for p in value if isinstance(value, list) else []:
+        name = html.unescape(p.get("name") or "").strip() if isinstance(p, dict) else ""
+        if name:
+            out.append((name, html.unescape(p.get("alternateName") or "").strip()))
+    return out[:limit]
+
+
 def to_item(rec, force_type=None):
     e = rec["entity"]
     ka, en = parse_name(e.get("name", ""))
+    en = en or html.unescape(e.get("alternateName") or "").strip()
+    imdb = rec.get("imdb") or {}
     m = re.search(r"-(\d{4})/?$", rec.get("url", ""))
     genres = e.get("genre") or []
     if isinstance(genres, str):
@@ -66,6 +78,10 @@ def to_item(rec, force_type=None):
         "desc": html.unescape(e.get("description") or "").strip(),
         "img": e.get("image") or "",
         "url": e.get("url") or rec.get("url", ""),
+        "dir": people(e.get("director")) or people(e.get("creator")),
+        "cast": people(e.get("actor"), 10),
+        "imdb": imdb.get("rating"),
+        "imdbId": imdb.get("id") or "",
     }
 
 
@@ -155,6 +171,16 @@ def main():
             "nd": [0 if it["desc"] else 1 for it in items],
         })
         write(out / f"{name}.nb.json", {"n": nb, "s": sc})
+        ppl = {}
+        for it in items:
+            for person in it.get("cast", []) + it.get("dir", []):
+                ppl.setdefault(person, len(ppl))
+        write(out / f"{name}.people.json", {
+            "ka": [ka for ka, _ in ppl],
+            "en": [en for _, en in ppl],
+            "cast": [[ppl[x] for x in it.get("cast", [])] for it in items],
+            "dir": [[ppl[x] for x in it.get("dir", [])] for it in items],
+        })
         chunks = max(1, -(-len(items) // CHUNK))
         for k in range(chunks):
             part = items[k * CHUNK:(k + 1) * CHUNK]
@@ -162,6 +188,8 @@ def main():
                 "desc": [it["desc"] for it in part],
                 "img": [it["img"] for it in part],
                 "url": [it["url"] for it in part],
+                "imdb": [it.get("imdb") for it in part],
+                "imdbId": [it.get("imdbId", "") for it in part],
             })
         meta["sets"][name] = {"count": len(items), "chunkSize": CHUNK, "chunks": chunks}
     write(out / "meta.json", meta)

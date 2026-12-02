@@ -102,3 +102,62 @@ test('10k items stay fast, even for a query matching thousands', () => {
   assert.ok(genre.every((p) => big.g[p].includes(3) && big.g[p].includes(9)));
   assert.ok(ms < 250, `5 searches over ${n} items took ${ms.toFixed(1)} ms`);
 });
+
+// ---- people (directors and cast) -------------------------------------------
+
+import { personMatch } from '../search.js';
+
+// people:            0                 1               2                   3
+const people = {
+  ka: ['რობერტ დაუნი უმცროსი', 'Jon Favreau', 'სკარლეტ იოჰანსონი', 'Sam Mendes'],
+  en: ['Robert Downey Jr.',     '',            'Scarlett Johansson', ''],
+  //     7    18      180     1894    1917  50691
+  cast: [[], [0, 1], [0, 2], [0, 2], [],   []],
+  dir:  [[], [1],    [1],    [],     [3],  []],
+};
+
+test('people: a name finds the titles of that actor, newest first', () => {
+  assert.deepEqual(ids(filterItems(index, { query: 'downey', people })), [1894, 180, 18]);
+  assert.deepEqual(ids(filterItems(index, { query: 'Robert Downey', people })), [1894, 180, 18]);
+  assert.deepEqual(ids(filterItems(index, { query: 'სკარლეტ', people })), [1894, 180]);
+  assert.deepEqual(ids(filterItems(index, { query: 'იოჰანს', people })), [1894, 180]);
+});
+
+test('people: directors are found too', () => {
+  assert.deepEqual(ids(filterItems(index, { query: 'mendes', people })), [1917]);
+  assert.deepEqual(ids(filterItems(index, { query: 'favreau', people })), [180, 18]);
+});
+
+test('people: only the start of a word counts, and short queries are ignored', () => {
+  assert.deepEqual(filterItems(index, { query: 'owney', people }), []);
+  assert.deepEqual(filterItems(index, { query: 's', people }), filterItems(index, { query: 's' }));
+});
+
+test('people: title matches come first and nothing is listed twice', () => {
+  const idx = { id: [1, 2, 3], ka: ['ა', 'ბ', 'გ'], en: ['Sam', 'Other', 'Samurai'], year: [0, 0, 0], g: [[], [], []], nd: [0, 0, 0] };
+  const ppl = { ka: ['Sam Mendes'], en: [''], cast: [[], [], []], dir: [[0], [0], [0]] };
+  assert.deepEqual(ids2(idx, filterItems(idx, { query: 'sam', people: ppl })), [3, 1, 2]);
+});
+
+test('people: genres still apply', () => {
+  assert.deepEqual(ids(filterItems(index, { query: 'downey', genres: [4], people })), [1894]);
+});
+
+test('people: without the people table the search is unchanged', () => {
+  assert.deepEqual(filterItems(index, { query: 'downey' }), []);
+  assert.deepEqual(filterItems(index, { query: 'downey', people: null }), []);
+});
+
+test('people: digits never search names', () => {
+  const ppl = { ...people, ka: ['50 Cent', ...people.ka.slice(1)] };
+  assert.deepEqual(filterItems(index, { query: '50', people: ppl }), filterItems(index, { query: '50' }));
+});
+
+test('personMatch says why a title was found', () => {
+  assert.deepEqual(personMatch(index, people, 1, 'downey'), { role: 'cast', name: 'რობერტ დაუნი უმცროსი' });
+  assert.deepEqual(personMatch(index, people, 1, 'favreau'), { role: 'dir', name: 'Jon Favreau' });   // director wins over cast
+  assert.equal(personMatch(index, people, 0, 'downey'), null);
+  assert.equal(personMatch(index, people, 1, 'iron'), null);       // the title itself matches
+  assert.equal(personMatch(index, null, 1, 'downey'), null);
+  assert.equal(personMatch(index, people, 1, ''), null);
+});

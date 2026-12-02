@@ -153,3 +153,54 @@ def test_new_site_blurb_is_not_a_description(tmp_path):
                                  description=blurb)])
     (it,) = load_items(p)
     assert it.description == ""
+
+
+def test_people_and_imdb_fields(tmp_path):
+    from pipeline.extract import MAX_CAST, Person
+    actors = ([{"name": "ედვარდ ნორტონი", "alternateName": "Edward Norton", "id": 610},
+               {"name": "Tim &amp; Roth", "id": 3129}, {"name": "ედვარდ ნორტონი", "alternateName": "Edward Norton", "id": 610},
+               {"name": ""}, "junk"]
+              + [{"name": f"Extra {i}", "id": 1000 + i} for i in range(20)])
+    r = new_rec("movie", 1892, "შესანიშნავი ჰალკი", "The Incredible Hulk", "the-incredible-hulk-qartulad-2008",
+                actor=actors, director=[{"name": "Louis Leterrier", "id": 42677}])
+    r["imdb"] = {"id": "tt0800080", "rating": 6.6}
+    (it,) = load_items(write(tmp_path, [r]))
+    assert it.directors == [Person("Louis Leterrier", "", 42677)]
+    assert it.cast[:2] == [Person("ედვარდ ნორტონი", "Edward Norton", 610), Person("Tim & Roth", "", 3129)]
+    assert len(it.cast) == MAX_CAST and it.cast[2] == Person("Extra 0", "", 1000)  # the duplicate is dropped
+    assert (it.imdb_id, it.imdb_rating) == ("tt0800080", 6.6)
+
+
+def test_serial_creator_stands_in_for_director(tmp_path):
+    from pipeline.extract import Person
+    r = new_rec("serial", 48877, "ტალსას მეფე", "Tulsa King", "tulsa-king-qartulad-2022",
+                creator=[{"name": "Taylor Sheridan", "id": 40809}])
+    (it,) = load_items(write(tmp_path, [r]))
+    assert it.directors == [Person("Taylor Sheridan", "", 40809)]
+
+
+def test_old_records_have_no_people_or_imdb(tmp_path):
+    (it,) = load_items(write(tmp_path, [rec("movie", 1894)]))
+    assert (it.directors, it.cast, it.imdb_id, it.imdb_rating) == ([], [], "", None)
+
+
+def test_bad_imdb_values_are_ignored(tmp_path):
+    a = new_rec("movie", 1, "ა", "A", "a-qartulad-2000")
+    a["imdb"] = {"id": "nm123", "rating": "7.1"}
+    b = new_rec("movie", 2, "ბ", "B", "b-qartulad-2001")
+    b["imdb"] = {"id": "tt1", "rating": 0}
+    x, y = load_items(write(tmp_path, [a, b]))
+    assert (x.imdb_id, x.imdb_rating) == ("", None)
+    assert (y.imdb_id, y.imdb_rating) == ("tt1", None)
+
+
+def test_serial_prefers_creator_over_episode_directors_and_movie_the_director(tmp_path):
+    from pipeline.extract import Person
+    people = dict(creator=[{"name": "Creator", "id": 1}], director=[{"name": "Director", "id": 2}])
+    s = new_rec("serial", 5, "ს", "S", "s-qartulad-2020", **people)
+    m = new_rec("movie", 6, "მ", "M", "m-qartulad-2020", **people)
+    d = new_rec("serial", 7, "დ", "D", "d-qartulad-2020", director=[{"name": "Director", "id": 2}])
+    movie, serial, only_director = load_items(write(tmp_path, [s, m, d]))
+    assert serial.directors == [Person("Creator", "", 1)]
+    assert movie.directors == [Person("Director", "", 2)]
+    assert only_director.directors == [Person("Director", "", 2)]

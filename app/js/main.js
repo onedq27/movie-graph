@@ -3,8 +3,8 @@
 //   #/{set}/map    every title as a dot on the genre map
 //   #/{set}/{id}   graph centred on that id
 
-import { loadMeta, loadSet, loadXY, posOfId } from './data.js';
-import { filterItems } from './search.js';
+import { loadMeta, loadPeople, loadSet, loadXY, posOfId } from './data.js';
+import { filterItems, personMatch } from './search.js';
 import { renderGraph, genreColor, PALETTE_SIZE } from './graph.js';
 import { showPanel } from './panel.js';
 import { genreSections } from './sections.js';
@@ -20,6 +20,7 @@ const COUNT_DEFAULT = 12;
 const SHEET_PEEK = 112;      // px of the bottom sheet visible when collapsed (keep in sync with app.css)
 const NOUN = { movie: 'ფილმი', serial: 'სერიალი' };
 const PLURAL = { movie: 'ფილმები', serial: 'სერიალები' };
+const DIRECTOR = { movie: 'რეჟისორი', serial: 'ავტორი' };
 const APP_TITLE = 'ფილმების გრაფი';
 
 const $ = (id) => document.getElementById(id);
@@ -37,6 +38,7 @@ const state = {
   meta: null,
   set: null,
   data: null,          // {index, nb} of the current set
+  people: null,        // {ka, en, cast, dir} of the current set once it has loaded: directors and cast
   query: '',
   genres: new Set(),   // indexes into meta.genres
   results: [],
@@ -172,6 +174,15 @@ async function route() {
         state.limit = PAGE;
         state.listScroll = 0;
       }
+      if (state.data !== data) {
+        state.people = null;
+        // Directors and cast arrive after the first paint; a search already typed is then run again.
+        loadPeople(r.set).then((people) => {
+          if (state.data !== data) return;
+          state.people = people;
+          if (state.query.trim() !== '') scheduleList();
+        }, (err) => console.warn(err));
+      }
       state.set = r.set;
       state.data = data;
     } catch (err) {
@@ -230,6 +241,8 @@ function buildRow(p) {
   if (ka && en) sub.push(en);
   if (index.year[p]) sub.push(String(index.year[p]));
   if (sub.length) main.append(el('span', 'row-sub', sub.join(' · ')));
+  const who = personMatch(index, state.people, p, state.query);
+  if (who) main.append(el('span', 'row-why', `${who.role === 'cast' ? 'მსახიობი' : DIRECTOR[state.set]}: ${who.name}`));
 
   const side = el('span', 'row-side');
   const names = (index.g[p] || []).slice(0, 2).map((gi) => genres[gi]).filter(Boolean);
@@ -292,7 +305,7 @@ function renderList() {
   const total = index.id.length;
   const filtered = isFiltered();
   const sectioned = !filtered && total > 0;   // nothing typed, no genre picked: browse by genre
-  state.results = sectioned ? [] : filterItems(index, { query: state.query, genres: [...state.genres] });
+  state.results = sectioned ? [] : filterItems(index, { query: state.query, genres: [...state.genres], people: state.people });
   const found = sectioned ? total : state.results.length;
 
   $('list-count').textContent = PLURAL[state.set];
@@ -314,7 +327,7 @@ function renderList() {
   empty.hidden = found > 0;
   if (!found) {
     empty.querySelector('.empty-title').textContent = total ? 'ვერაფერი მოიძებნა' : 'მონაცემები ჯერ არ არის';
-    empty.querySelector('.muted').textContent = total ? 'სცადე სხვა სახელი, ID ან ნაკლები ჟანრი.' : 'ამ ნაკრებში ჩანაწერები არ არის.';
+    empty.querySelector('.muted').textContent = total ? 'სცადე სხვა სახელი, მსახიობი, ID ან ნაკლები ჟანრი.' : 'ამ ნაკრებში ჩანაწერები არ არის.';
     $('list-reset').hidden = !filtered;
   }
 }
@@ -349,6 +362,12 @@ function onQuery() {
   if (!state.data) return;
   if (state.view === 'graph') location.hash = `#/${state.set}`;   // typing while a graph is open returns to the list
   else scheduleList();
+}
+
+// A name clicked in the panel: show everything that person directed or played in.
+function searchPerson(name) {
+  $('q').value = name;
+  onQuery();
 }
 
 function resetFilters() {
@@ -545,7 +564,7 @@ function selectOnMap(p) {
 
 function applyMapFilter(byUser = false) {
   if (!state.map) return;
-  const m = matchMask(state.data.index, { query: state.query, genres: [...state.genres] });
+  const m = matchMask(state.data.index, { query: state.query, genres: [...state.genres], people: state.people });
   state.map.setMatch(m.mask, m.count);
   renderMapNote(m);
   // a search that leaves exactly one title: show where it is
@@ -571,7 +590,7 @@ function showMap() {
     if (seq !== mapSeq || state.view !== 'map') return;
     mapStatus(null);               // the container must be visible before it is measured
     const mem = state.mapMem[set] || {};
-    const m = matchMask(state.data.index, { query: state.query, genres: [...state.genres] });
+    const m = matchMask(state.data.index, { query: state.query, genres: [...state.genres], people: state.people });
     state.mapSet = set;
     state.mapSel = Number.isInteger(mem.selected) ? mem.selected : -1;
     renderMapCard();
@@ -723,6 +742,7 @@ function renderPanel() {
     isCenter: p === state.center,
     score: at >= 0 ? nb.s[state.center][at] : null,
     onRecentre: recentre,
+    onPerson: searchPerson,
   });
 }
 

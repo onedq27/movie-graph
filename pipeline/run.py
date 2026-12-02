@@ -27,7 +27,10 @@ def source_hash(items) -> str:
                          layout.GRID, layout.GAP]).encode("utf-8"))
     for it in items:
         h.update(json.dumps([it.type, it.id, it.title_ka, it.title_en, it.year, it.genres,
-                             it.description, it.image, it.url], ensure_ascii=False).encode("utf-8"))
+                             it.description, it.image, it.url,
+                             [[p.name, p.alt, p.id] for p in it.directors],
+                             [[p.name, p.alt, p.id] for p in it.cast],
+                             it.imdb_id, it.imdb_rating], ensure_ascii=False).encode("utf-8"))
     return h.hexdigest()
 
 

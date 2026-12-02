@@ -8,8 +8,10 @@ const FILES = {
   'data/meta.json': META,
   'data/movie.index.json?v=20261124T1200': { id: [5, 9, 12], ka: ['ა', 'ბ', 'გ'], en: ['a', 'b', 'c'], year: [0, 0, 0], g: [[0], [], [0]], nd: [0, 0, 1] },
   'data/movie.nb.json?v=20261124T1200': { n: [[1], [0], [0, 1]], s: [[80], [80], [50, 50]] },
-  'data/movie.d.0.json?v=20261124T1200': { desc: ['d0', 'd1'], img: ['i0', 'i1'], url: ['u0', 'u1'] },
+  // chunk 0 has IMDb data, chunk 1 is from an export made before it existed
+  'data/movie.d.0.json?v=20261124T1200': { desc: ['d0', 'd1'], img: ['i0', 'i1'], url: ['u0', 'u1'], imdb: [null, 6.6], imdbId: ['tt0000001', 'tt0800080'] },
   'data/movie.d.1.json?v=20261124T1200': { desc: [''], img: ['i2'], url: ['u2'] },
+  'data/movie.people.json?v=20261124T1200': { ka: ['ა ბ', 'გ დ'], en: ['A B', ''], cast: [[0, 1], [], [0]], dir: [[1], [], []] },
 };
 let calls;
 let failing;
@@ -46,8 +48,9 @@ test('meta is fetched unversioned, data files carry ?v=', async () => {
   const { index, nb } = await loadSet('movie');
   assert.equal(index.id.length, 3);
   assert.equal(nb.n.length, 3);
-  assert.deepEqual(await loadDetail('movie', 1), { desc: 'd1', img: 'i1', url: 'u1' });
-  assert.deepEqual(await loadDetail('movie', 2), { desc: '', img: 'i2', url: 'u2' });
+  assert.deepEqual(await loadDetail('movie', 0), { desc: 'd0', img: 'i0', url: 'u0', imdb: null, imdbId: 'tt0000001' });
+  assert.deepEqual(await loadDetail('movie', 1), { desc: 'd1', img: 'i1', url: 'u1', imdb: 6.6, imdbId: 'tt0800080' });
+  assert.deepEqual(await loadDetail('movie', 2), { desc: '', img: 'i2', url: 'u2', imdb: null, imdbId: '' });
   assert.equal(calls[0], 'data/meta.json');
   assert.ok(calls.slice(1).every((u) => u.endsWith('?v=20261124T1200')));
 });
@@ -98,4 +101,31 @@ test('loadXY: a missing file fails without breaking the set, and a retry refetch
   FILES['data/movie.xy.json?v=20261124T1200'] = { x: [1, 2, 3], y: [4, 5, 6] };
   assert.deepEqual((await loadXY('movie')).x, [1, 2, 3]);
   delete FILES['data/movie.xy.json?v=20261124T1200'];
+});
+
+test('people are loaded once, versioned, and checked against the index', async () => {
+  const { loadPeople } = await fresh();
+  const people = await loadPeople('movie');
+  assert.deepEqual(people.cast, [[0, 1], [], [0]]);
+  assert.equal(people.ka[1], 'გ დ');
+  await loadPeople('movie');
+  assert.equal(calls.filter((u) => u.startsWith('data/movie.people.json')).length, 1);
+  assert.ok(calls.includes('data/movie.people.json?v=20261124T1200'));
+});
+
+test('a people file that does not fit the index is rejected, a missing one can be retried', async () => {
+  const url = 'data/movie.people.json?v=20261124T1200';
+  const good = FILES[url];
+  const { loadPeople } = await fresh();
+  FILES[url] = { ...good, cast: [[0]] };
+  try {
+    await assert.rejects(loadPeople('movie'), /unexpected shape/);
+    failing.add(url);
+    await assert.rejects(loadPeople('movie'), /HTTP 503/);
+    failing.clear();
+    FILES[url] = good;
+    assert.equal((await loadPeople('movie')).dir.length, 3);
+  } finally {
+    FILES[url] = good;
+  }
 });

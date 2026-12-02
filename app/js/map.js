@@ -72,10 +72,10 @@ export function typicalSpacing(xs, ys, samples = 80) {
  * @returns {{mask: Uint8Array|null, count: number, best: number}}
  *   mask is null when nothing is filtered (everything vivid); best = top-ranked match or -1.
  */
-export function matchMask(index, { query = '', genres = [] } = {}) {
+export function matchMask(index, { query = '', genres = [], people = null } = {}) {
   const n = index.id.length;
   if (String(query ?? '').trim() === '' && genres.length === 0) return { mask: null, count: n, best: -1 };
-  const hits = filterItems(index, { query, genres });
+  const hits = filterItems(index, { query, genres, people });
   const mask = new Uint8Array(n);
   for (let i = 0; i < hits.length; i++) mask[hits[i]] = 1;
   return { mask, count: hits.length, best: hits.length ? hits[0] : -1 };

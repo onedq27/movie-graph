@@ -17,6 +17,27 @@ def _write(path: Path, obj) -> None:
     tmp.replace(path)
 
 
+def _people_table(items: list[Item]) -> dict:
+    """Every person of the set once, most frequent first (small numbers for the busiest
+    people keep the file short), and per item the positions of its cast and directors."""
+    def key(p):
+        return p.id or (p.name, p.alt)
+
+    freq = Counter(key(p) for it in items for p in it.cast + it.directors)
+    first = {}
+    for it in items:
+        for p in it.cast + it.directors:
+            first.setdefault(key(p), p)
+    order = sorted(first, key=lambda k: (-freq[k], first[k].name, first[k].alt, first[k].id))
+    pos = {k: i for i, k in enumerate(order)}
+    return {
+        "ka": [first[k].name for k in order],
+        "en": [first[k].alt for k in order],
+        "cast": [[pos[key(p)] for p in it.cast] for it in items],
+        "dir": [[pos[key(p)] for p in it.directors] for it in items],
+    }
+
+
 def export(items_by_set: dict[str, list[Item]], nb_by_set: dict, out_dir: Path, version: str) -> None:
     """nb_by_set[set] = (positions, scores) as returned by similarity.neighbours,
     with positions referring to items_by_set[set] in the given order."""
@@ -47,13 +68,16 @@ def export(items_by_set: dict[str, list[Item]], nb_by_set: dict, out_dir: Path, 
             "nd": [0 if it.description else 1 for it in items],
         })
         _write(out_dir / f"{kind}.nb.json", {"n": nb_n, "s": nb_s})
+        _write(out_dir / f"{kind}.people.json", _people_table(items))
         chunks = -(-len(items) // CHUNK_SIZE)
         for k in range(chunks):
             part = items[k * CHUNK_SIZE:(k + 1) * CHUNK_SIZE]
             name = f"{kind}.d.{k}.json"
             _write(out_dir / name, {"desc": [it.description for it in part],
                                     "img": [it.image for it in part],
-                                    "url": [it.url for it in part]})
+                                    "url": [it.url for it in part],
+                                    "imdb": [it.imdb_rating for it in part],
+                                    "imdbId": [it.imdb_id for it in part]})
             written.add(name)
         meta["sets"][kind] = {"count": len(items), "chunkSize": CHUNK_SIZE, "chunks": chunks}
 

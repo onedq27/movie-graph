@@ -6,10 +6,12 @@ name, broken JSON line) is skipped; nothing here raises on bad page data.
 import html
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 TYPES = ("movie", "serial")
+MAX_CAST = 10  # the site lists up to 20 actors, most-billed first; the app keeps the first ones
+_IMDB_ID_RE = re.compile(r"^tt\d+$")
 _SITE_SUFFIX_RE = re.compile(r"\s*-\s*GEMOVIE\.TV\s*$", re.I)
 _KA_SUFFIX_RE = re.compile(r"\s+ქართულად\s*$")
 _EN_SUFFIX_RE = re.compile(r"\s+qartulad\s*$", re.I)
@@ -19,6 +21,13 @@ _YEAR_RE = re.compile(r"-(\d{4})/?$")
 # plot, so it counts as "no description". Since the move to g.movie the blurb
 # starts "უახლესი ფილმები და სერიალები ქართულად 4K ხარისხში. ...".
 _SITE_BLURB_RE = re.compile(r"^\s*(?:GEMOVIE\s*\||უახლესი ფილმები და სერიალები ქართულად 4K ხარისხში)", re.I)
+
+
+@dataclass(frozen=True)
+class Person:
+    name: str       # as the site shows it: Georgian when it has a translation, else the original
+    alt: str = ""   # the original (Latin) name when `name` is Georgian
+    id: int = 0     # the site's person id, 0 when unknown
 
 
 @dataclass
@@ -32,6 +41,10 @@ class Item:
     description: str
     image: str
     url: str
+    directors: list[Person] = field(default_factory=list)  # for a serial: its creators
+    cast: list[Person] = field(default_factory=list)
+    imdb_id: str = ""
+    imdb_rating: float | None = None
 
 
 def _text(value) -> str:
@@ -70,6 +83,37 @@ def _genres(value) -> list[str]:
     return out
 
 
+def _people(value, limit=None) -> list[Person]:
+    out, seen = [], set()
+    for p in value if isinstance(value, list) else []:
+        if not isinstance(p, dict):
+            continue
+        name, alt = _text(p.get("name")), _text(p.get("alternateName"))
+        if not name:
+            name, alt = alt, ""
+        if alt == name:
+            alt = ""
+        pid = p.get("id") if isinstance(p.get("id"), int) and not isinstance(p.get("id"), bool) else 0
+        key = pid or (name, alt)
+        if not name or key in seen:
+            continue
+        seen.add(key)
+        out.append(Person(name=name, alt=alt, id=pid))
+        if limit and len(out) >= limit:
+            break
+    return out
+
+
+def _imdb(value) -> tuple[str, float | None]:
+    if not isinstance(value, dict):
+        return "", None
+    imdb_id = value.get("id") if isinstance(value.get("id"), str) and _IMDB_ID_RE.match(value["id"]) else ""
+    rating = value.get("rating")
+    if isinstance(rating, bool) or not isinstance(rating, (int, float)) or not 0 < rating <= 10:
+        rating = None
+    return imdb_id, (float(rating) if rating is not None else None)
+
+
 def _to_item(rec) -> Item | None:
     entity = rec.get("entity")
     if rec.get("status") != "ok" or not isinstance(entity, dict):
@@ -83,6 +127,10 @@ def _to_item(rec) -> Item | None:
         return None
     url = rec.get("url") or entity.get("url")
     url = url if isinstance(url, str) else ""
+    imdb_id, imdb_rating = _imdb(rec.get("imdb"))
+    # A serial's "director" lists whoever directed episodes; its creators are the people to credit.
+    first, second = ("creator", "director") if rec["type"] == "serial" else ("director", "creator")
+    directors = _people(entity.get(first)) or _people(entity.get(second))
     return Item(
         id=rec["id"],
         type=rec["type"],
@@ -93,6 +141,10 @@ def _to_item(rec) -> Item | None:
         description=_description(entity.get("description")),
         image=entity["image"].strip() if isinstance(entity.get("image"), str) else "",
         url=url,
+        directors=directors,
+        cast=_people(entity.get("actor"), MAX_CAST),
+        imdb_id=imdb_id,
+        imdb_rating=imdb_rating,
     )
 
 
