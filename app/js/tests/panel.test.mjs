@@ -27,3 +27,11 @@ test('peopleNames: Georgian name with the original as a hint, original alone oth
   ]);
   assert.deepEqual(peopleNames(people, undefined), []);
 });
+
+import { thumbUrl } from '../panel.js';
+
+test('thumbUrl asks TMDB for a small rendition and leaves other hosts alone', () => {
+  assert.equal(thumbUrl('https://image.tmdb.org/t/p/original/abc.jpg'), 'https://image.tmdb.org/t/p/w300/abc.jpg');
+  assert.equal(thumbUrl('https://images.g.movie/movies/backdrop/x/original.webp'), 'https://images.g.movie/movies/backdrop/x/original.webp');
+  assert.equal(thumbUrl('javascript:alert(1)'), '');
+});

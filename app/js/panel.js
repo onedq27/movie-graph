@@ -49,6 +49,26 @@ export function posterUrl(value) {
   return url.replace(/^(https?:\/\/image\.tmdb\.org\/t\/p\/)original\//, '$1w780/');
 }
 
+/** The same picture at thumbnail size, for the map card. */
+export function thumbUrl(value) {
+  return posterUrl(value).replace(/^(https?:\/\/image\.tmdb\.org\/t\/p\/)w780\//, '$1w300/');
+}
+
+/** "IMDb 6.6" linking to the title's IMDb page; null when the title has no IMDb id. */
+export function imdbBadge(d) {
+  const href = imdbUrl(d.imdbId);
+  if (!href) return null;
+  const a = el('a', 'imdb');
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  const rating = imdbText(d.imdb);
+  a.append(el('span', 'imdb-mark', 'IMDb'));
+  if (rating) a.append(el('span', 'imdb-score', rating));
+  a.setAttribute('aria-label', rating ? `IMDb რეიტინგი ${rating}` : 'IMDb-ის გვერდი');
+  return a;
+}
+
 /**
  * @param {HTMLElement} root
  * @param {{set:string, p:number, index:object, meta:object, noDescription:boolean,
@@ -174,22 +194,9 @@ export function showPanel(root, o) {
     credits.replaceChildren(...rows);
   }
 
-  function showImdb(d) {
-    const href = imdbUrl(d.imdbId);
-    if (!href) return;
-    const a = el('a', 'imdb');
-    a.href = href;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    const rating = imdbText(d.imdb);
-    a.append(el('span', 'imdb-mark', 'IMDb'));
-    if (rating) a.append(el('span', 'imdb-score', rating));
-    a.setAttribute('aria-label', rating ? `IMDb რეიტინგი ${rating}` : 'IMDb-ის გვერდი');
-    metaLine.append(a);
-  }
-
   function showDetail(d) {
-    showImdb(d);
+    const badge = imdbBadge(d);
+    if (badge) metaLine.append(badge);
     if (d.desc) body.replaceChildren(el('p', 'desc', d.desc));
     else if (noDescription) body.replaceChildren();
     else body.replaceChildren(el('p', 'muted', 'აღწერა არ არის.'));

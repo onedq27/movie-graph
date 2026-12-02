@@ -608,6 +608,26 @@ main { flex: 1; min-height: 0; position: relative; }
 }
 .map-card-head { display: flex; align-items: flex-start; gap: 8px; }
 .map-card-head .titles { flex: 1; min-width: 0; }
+.map-card-thumb {
+  flex: none;
+  width: 96px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.map-card-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+.map-card .imdb { margin-top: 6px; font-size: 12.5px; }
+.map-card-credits { display: grid; gap: 3px; }
+.map-card-credits:empty { display: none; }
+.map-card-credit {
+  font-size: 13px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .map-card-head .icon-btn { flex: none; margin: -5px -6px 0 0; }
 .map-card-title {
   font-size: 17px;

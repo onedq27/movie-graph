@@ -3,10 +3,10 @@
 //   #/{set}/map    every title as a dot on the genre map
 //   #/{set}/{id}   graph centred on that id
 
-import { loadMeta, loadPeople, loadSet, loadXY, posOfId } from './data.js';
+import { loadDetail, loadMeta, loadPeople, loadSet, loadXY, posOfId } from './data.js';
 import { filterItems, personMatch } from './search.js';
 import { renderGraph, genreColor, PALETTE_SIZE } from './graph.js';
-import { showPanel } from './panel.js';
+import { showPanel, imdbBadge, peopleNames, thumbUrl } from './panel.js';
 import { genreSections } from './sections.js';
 import { renderMap, matchMask } from './map.js';
 import { initTheme } from './theme.js';
@@ -21,6 +21,7 @@ const SHEET_PEEK = 112;      // px of the bottom sheet visible when collapsed (k
 const NOUN = { movie: 'ფილმი', serial: 'სერიალი' };
 const PLURAL = { movie: 'ფილმები', serial: 'სერიალები' };
 const DIRECTOR = { movie: 'რეჟისორი', serial: 'ავტორი' };
+const MAP_CARD_CAST = 4;   // the map card is a summary; the graph's panel lists everyone
 const APP_TITLE = 'ფილმების გრაფი';
 
 const $ = (id) => document.getElementById(id);
@@ -514,6 +515,8 @@ function renderMapCard() {
   const en = index.en[p];
 
   const head = el('div', 'map-card-head');
+  const thumb = el('div', 'map-card-thumb');
+  thumb.hidden = true;
   const titles = el('div', 'titles');
   titles.append(el('h2', 'map-card-title', ka || en || `#${index.id[p]}`));
   const sub = [];
@@ -536,7 +539,40 @@ function renderMapCard() {
   x.append(path);
   close.append(x);
   close.addEventListener('click', () => selectOnMap(-1));
-  head.append(titles, close);
+  head.append(thumb, titles, close);
+
+  // Picture, IMDb, director and cast arrive after the card is up; the graph's panel shows them in full.
+  const set = state.set;
+  const current = () => state.mapSel === p && state.set === set && card.contains(head);
+  const credits = el('div', 'map-card-credits');
+  loadDetail(set, p).then((d) => {
+    if (!current()) return;
+    const badge = imdbBadge(d);
+    if (badge) titles.append(badge);
+    const src = thumbUrl(d.img);
+    if (!src) return;
+    const img = new Image();
+    img.alt = '';
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.addEventListener('load', () => {
+      if (!current()) return;
+      thumb.replaceChildren(img);
+      thumb.hidden = false;
+    });
+    img.src = src;
+  }, () => {});
+  loadPeople(set).then((people) => {
+    if (!current()) return;
+    const line = (label, names) => {
+      if (!names.length) return;
+      const row = el('p', 'map-card-credit');
+      row.append(el('span', 'credit-label', `${label}: `), names.map((x) => x.name).join(', '));
+      credits.append(row);
+    };
+    line(DIRECTOR[set], peopleNames(people, people.dir[p]).slice(0, 2));
+    line('მსახიობები', peopleNames(people, people.cast[p]).slice(0, MAP_CARD_CAST));
+  }, () => {});
 
   const tags = el('div', 'tags');
   for (const gi of (index.g[p] || []).slice(0, 4)) {
@@ -551,7 +587,7 @@ function renderMapCard() {
   const go = el('a', 'btn primary', 'გრაფის ნახვა');
   go.href = `#/${state.set}/${index.id[p]}`;
 
-  card.replaceChildren(head, ...(tags.childElementCount ? [tags] : []), go);
+  card.replaceChildren(head, ...(tags.childElementCount ? [tags] : []), credits, go);
   card.hidden = false;
 }
 
