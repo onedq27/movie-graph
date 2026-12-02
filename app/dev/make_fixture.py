@@ -171,6 +171,9 @@ def main():
             "nd": [0 if it["desc"] else 1 for it in items],
         })
         write(out / f"{name}.nb.json", {"n": nb, "s": sc})
+        write(out / f"{name}.card.json", {"img": [it["img"] for it in items],
+                                          "imdb": [it.get("imdb") for it in items],
+                                          "imdbId": [it.get("imdbId", "") for it in items]})
         ppl = {}
         for it in items:
             for person in it.get("cast", []) + it.get("dir", []):

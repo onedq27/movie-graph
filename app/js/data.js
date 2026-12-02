@@ -3,10 +3,12 @@
 
 let metaPromise = null;
 let meta = null;
-const setCache = new Map();    // set -> Promise<{index, nb}>
+const indexCache = new Map();  // set -> Promise<{index, nb: null until loadNb}>
+const nbCache = new Map();     // set -> Promise<nb>
 const chunkCache = new Map();  // `${set}.${k}` -> Promise<{desc, img, url}>
 const xyCache = new Map();     // set -> Promise<{x, y}>
 const peopleCache = new Map(); // set -> Promise<{ka, en, cast, dir}>
+const cardCache = new Map();   // set -> Promise<{img, imdb, imdbId}>
 
 /** [chunk number, offset inside the chunk] for position p. */
 export function chunkOf(p, chunkSize) {
@@ -29,6 +31,16 @@ export function posOfId(index, id) {
 
 export function dataUrl(name, version) {
   return version ? `data/${name}?v=${encodeURIComponent(version)}` : `data/${name}`;
+}
+
+/**
+ * URL of a data file of export `m` (meta.json). The file's own content tag goes into the URL,
+ * so a file that did not change between two exports keeps its URL and its cached copy.
+ * Exports without tags fall back to the export's version.
+ */
+export function fileUrl(m, name) {
+  const tag = m.files && typeof m.files[name] === 'string' ? m.files[name] : '';
+  return dataUrl(name, tag || m.version);
 }
 
 async function getJson(url, init) {
@@ -60,16 +72,34 @@ export function loadMeta() {
   return metaPromise;
 }
 
-export function loadSet(set) {
-  return memo(setCache, set, async () => {
+/**
+ * The index of a set: all the list, the search and the map need. Resolves to one object per set,
+ * {index, nb}; `nb` (the neighbours, three times the size and only drawn by the graph) is null
+ * until loadNb has brought it.
+ */
+export function loadIndex(set) {
+  return memo(indexCache, set, async () => {
     const m = meta || await loadMeta();
     if (!m.sets[set]) throw new Error(`unknown set: ${set}`);
-    const [index, nb] = await Promise.all([
-      getJson(dataUrl(`${set}.index.json`, m.version)),
-      getJson(dataUrl(`${set}.nb.json`, m.version)),
-    ]);
-    return { index, nb };
+    return { index: await getJson(fileUrl(m, `${set}.index.json`)), nb: null };
   });
+}
+
+/** The neighbours of a set; also stored as `nb` on the object loadIndex resolves to. */
+export function loadNb(set) {
+  return memo(nbCache, set, async () => {
+    const m = meta || await loadMeta();
+    if (!m.sets[set]) throw new Error(`unknown set: ${set}`);
+    const [data, nb] = await Promise.all([loadIndex(set), getJson(fileUrl(m, `${set}.nb.json`))]);
+    data.nb = nb;
+    return nb;
+  });
+}
+
+/** Index and neighbours together. */
+export async function loadSet(set) {
+  const [data] = await Promise.all([loadIndex(set), loadNb(set)]);
+  return data;
 }
 
 /** Map coordinates ({x: [0..1000], y: [0..1000]}, one entry per position). Fetched on demand. */
@@ -77,8 +107,8 @@ export function loadXY(set) {
   return memo(xyCache, set, async () => {
     const m = meta || await loadMeta();
     const [{ index }, xy] = await Promise.all([
-      loadSet(set),
-      getJson(dataUrl(`${set}.xy.json`, m.version)),
+      loadIndex(set),
+      getJson(fileUrl(m, `${set}.xy.json`)),
     ]);
     const n = index.id.length;
     if (!xy || !Array.isArray(xy.x) || !Array.isArray(xy.y) || xy.x.length !== n || xy.y.length !== n) {
@@ -96,8 +126,8 @@ export function loadPeople(set) {
   return memo(peopleCache, set, async () => {
     const m = meta || await loadMeta();
     const [{ index }, people] = await Promise.all([
-      loadSet(set),
-      getJson(dataUrl(`${set}.people.json`, m.version)),
+      loadIndex(set),
+      getJson(fileUrl(m, `${set}.people.json`)),
     ]);
     const n = index.id.length;
     const ok = people && Array.isArray(people.ka) && Array.isArray(people.en) && people.ka.length === people.en.length
@@ -107,11 +137,37 @@ export function loadPeople(set) {
   });
 }
 
+/**
+ * Picture and IMDb data of every title ({img, imdb, imdbId}, one entry per position): what the
+ * map's card shows, in one file, so picking a dot needs no detail chunk first.
+ */
+export function loadCard(set) {
+  return memo(cardCache, set, async () => {
+    const m = meta || await loadMeta();
+    const [{ index }, card] = await Promise.all([
+      loadIndex(set),
+      getJson(fileUrl(m, `${set}.card.json`)),
+    ]);
+    const n = index.id.length;
+    const ok = card && ['img', 'imdb', 'imdbId'].every((k) => Array.isArray(card[k]) && card[k].length === n);
+    if (!ok) throw new Error(`${set}.card.json: unexpected shape`);
+    return card;
+  });
+}
+
+/** Picture and IMDb data of one title: from the card file, else (older data, offline) from its detail chunk. */
+export function loadCardOf(set, p) {
+  return loadCard(set).then(
+    (card) => ({ img: card.img[p] || '', imdb: typeof card.imdb[p] === 'number' ? card.imdb[p] : null, imdbId: card.imdbId[p] || '' }),
+    () => loadDetail(set, p),
+  );
+}
+
 export async function loadDetail(set, p) {
   const m = meta || await loadMeta();
   const size = (m.sets[set] && m.sets[set].chunkSize) || 500;
   const [k, off] = chunkOf(p, size);
-  const chunk = await memo(chunkCache, `${set}.${k}`, () => getJson(dataUrl(`${set}.d.${k}.json`, m.version)));
+  const chunk = await memo(chunkCache, `${set}.${k}`, () => getJson(fileUrl(m, `${set}.d.${k}.json`)));
   return {
     desc: chunk.desc[off] || '',
     img: chunk.img[off] || '',

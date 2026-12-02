@@ -9,12 +9,15 @@
 //                        written for, never a leftover from an older deploy
 //   other shell files    stale-while-revalidate (icons, manifest, everything when unstamped)
 //   data/meta.json       network-first, cached copy when offline
-//   data/*?v=<version>   cache-first (the version is part of the URL; includes {set}.xy.json)
+//   data/*?v=<tag>       cache-first: the tag in the URL is the file's content fingerprint from
+//                        meta.json's `files` (the export's version in older exports), so the
+//                        URL changes exactly when the file does
 //   other origins        not handled at all (posters go straight to the network)
 //
-// The cached data/meta.json is the "newest version seen". Whenever a fresher
-// meta.json arrives, and on every activate, cached data files whose ?v= is not
-// that version are deleted, so an installed phone does not keep old exports.
+// The cached data/meta.json is the "newest export seen". Whenever a fresher
+// meta.json arrives, and on every activate, cached data files that it no longer
+// lists under their ?v= are deleted, so an installed phone does not keep old
+// exports, and keeps every file a new export left unchanged.
 
 const BUILD = 'dev';              // the deploy replaces this with the commit SHA (app/dev/stamp.mjs)
 const SHELL_CACHE = 'shell-v2';   // bump only if the caching scheme itself changes
@@ -73,7 +76,7 @@ self.addEventListener('activate', (event) => {
     await Promise.all(names
       .filter((n) => n !== SHELL_CACHE && n !== DATA_CACHE)
       .map((n) => caches.delete(n)));
-    await pruneData(await cachedVersion());
+    await pruneData(await cachedExport());
     await pruneShell();
     await self.clients.claim();
   })());
@@ -101,30 +104,41 @@ self.addEventListener('fetch', (event) => {
 
 // ---- data ---------------------------------------------------------------
 
-async function versionOf(res) {
+// {version, files} of a meta.json response; null when it is not a usable meta.json.
+async function exportOf(res) {
   try {
     const meta = await res.clone().json();
-    return typeof meta.version === 'string' && meta.version ? meta.version : null;
+    if (typeof meta.version !== 'string' || !meta.version) return null;
+    const files = meta.files && typeof meta.files === 'object' ? meta.files : null;
+    return { version: meta.version, files };
   } catch (_) {
     return null;
   }
 }
 
-async function cachedVersion() {
+async function cachedExport() {
   const cache = await caches.open(DATA_CACHE);
   const res = await cache.match(META_PATH, { ignoreSearch: true });
-  return res ? versionOf(res) : null;
+  return res ? exportOf(res) : null;
 }
 
-// Delete every cached data file that does not belong to `version`.
-async function pruneData(version) {
-  if (!version) return;            // nothing trustworthy to compare with: keep all
+// Is the data file cached under `url` still the one export `exp` serves?
+function current(exp, url) {
+  const v = url.searchParams.get('v');
+  const name = url.pathname.slice(DATA_PREFIX.length);
+  const tag = exp.files ? exp.files[name] : undefined;
+  return typeof tag === 'string' && tag ? v === tag : v === exp.version;
+}
+
+// Delete every cached data file that export `exp` no longer serves.
+async function pruneData(exp) {
+  if (!exp) return;                // nothing trustworthy to compare with: keep all
   const cache = await caches.open(DATA_CACHE);
   const keys = await cache.keys();
   await Promise.all(keys.map((req) => {
     const url = new URL(req.url);
     if (url.pathname === META_PATH) return null;
-    return url.searchParams.get('v') === version ? null : cache.delete(req);
+    return current(exp, url) ? null : cache.delete(req);
   }));
 }
 
@@ -134,13 +148,13 @@ async function metaNetworkFirst(event, req) {
     // 'no-store': skip the HTTP cache (GitHub Pages serves max-age=600).
     const res = await fetch(req.url, { cache: 'no-store' });
     if (!cacheable(res)) throw new Error('meta ' + res.status);
-    const version = await versionOf(res);
-    if (!version) throw new Error('meta without version');
+    const exp = await exportOf(res);
+    if (!exp) throw new Error('meta without version');
     const copy = res.clone();
     event.waitUntil((async () => {
       // Stored under the bare path so there is exactly one meta entry.
       await cache.put(new URL(META_PATH, SCOPE).href, copy);
-      await pruneData(version);
+      await pruneData(exp);
     })());
     return res;
   } catch (err) {

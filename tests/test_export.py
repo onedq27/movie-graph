@@ -151,6 +151,38 @@ def test_people_file(exported):
             assert [(people["ka"][q], people["en"][q]) for q in people["dir"][p]] == [(d.name, d.alt) for d in it.directors]
 
 
+def test_meta_lists_a_content_tag_for_every_data_file(exported, tmp_path):
+    import hashlib
+    items, out, load = exported
+    files = load("meta.json")["files"]
+    on_disk = {p.name for p in out.iterdir() if p.name != "meta.json"}
+    assert set(files) == on_disk
+    for name, tag in files.items():
+        assert tag == hashlib.sha1((out / name).read_bytes()).hexdigest()[:12]
+
+    # the same items exported again under another version: every tag is unchanged
+    again = tmp_path / "again"
+    export(items, {"movie": ring(1203), "serial": ring(4)}, again, "20270101T0000")
+    assert json.loads((again / "meta.json").read_text(encoding="utf-8"))["files"] == files
+
+    # one more movie at the end: only the files it touches get a new tag
+    more = dict(items, movie=items["movie"] + make("movie", 1204)[-1:])
+    grown = tmp_path / "grown"
+    export(more, {"movie": ring(1204), "serial": ring(4)}, grown, "20270102T0000")
+    new = json.loads((grown / "meta.json").read_text(encoding="utf-8"))["files"]
+    assert new["movie.d.0.json"] == files["movie.d.0.json"] and new["movie.d.1.json"] == files["movie.d.1.json"]
+    assert new["movie.d.2.json"] != files["movie.d.2.json"] and new["movie.index.json"] != files["movie.index.json"]
+    assert all(new[n] == files[n] for n in files if n.startswith("serial."))
+
+
+def test_card_file_repeats_the_picture_and_imdb_of_every_item(exported):
+    items, out, load = exported
+    for kind in ("movie", "serial"):
+        assert load(f"{kind}.card.json") == {"img": [i.image for i in items[kind]],
+                                             "imdb": [i.imdb_rating for i in items[kind]],
+                                             "imdbId": [i.imdb_id for i in items[kind]]}
+
+
 def test_people_with_the_same_name_but_different_ids_stay_apart(tmp_path):
     a, b = make("movie", 2)
     a.cast, b.cast = [Person("John Smith", "", 1)], [Person("John Smith", "", 2)]

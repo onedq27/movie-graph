@@ -23,6 +23,17 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/app.css">
+  <!-- Posters come from TMDB: open the connection before the first one is asked for. -->
+  <link rel="preconnect" href="https://image.tmdb.org" crossorigin>
+  <link rel="dns-prefetch" href="https://image.tmdb.org">
+  <!-- main.js imports these; fetching them alongside it saves a round trip on a cold start. -->
+  <link rel="modulepreload" href="js/data.js">
+  <link rel="modulepreload" href="js/search.js">
+  <link rel="modulepreload" href="js/graph.js">
+  <link rel="modulepreload" href="js/panel.js">
+  <link rel="modulepreload" href="js/sections.js">
+  <link rel="modulepreload" href="js/map.js">
+  <link rel="modulepreload" href="js/theme.js">
 </head>
 <body>
   <header class="topbar">

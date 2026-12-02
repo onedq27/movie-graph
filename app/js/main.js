@@ -3,7 +3,7 @@
 //   #/{set}/map    every title as a dot on the genre map
 //   #/{set}/{id}   graph centred on that id
 
-import { loadDetail, loadMeta, loadPeople, loadSet, loadXY, posOfId } from './data.js';
+import { loadCard, loadCardOf, loadIndex, loadMeta, loadNb, loadPeople, loadXY, posOfId } from './data.js';
 import { filterItems, personMatch } from './search.js';
 import { renderGraph, genreColor, PALETTE_SIZE } from './graph.js';
 import { showPanel, imdbBadge, peopleNames, thumbUrl } from './panel.js';
@@ -38,7 +38,7 @@ function el(tag, cls, text) {
 const state = {
   meta: null,
   set: null,
-  data: null,          // {index, nb} of the current set
+  data: null,          // {index, nb} of the current set; nb (neighbours) is null until it has loaded
   people: null,        // {ka, en, cast, dir} of the current set once it has loaded: directors and cast
   query: '',
   genres: new Set(),   // indexes into meta.genres
@@ -169,7 +169,9 @@ async function route() {
         state.meta = await loadMeta();
         buildGenreChips();
       }
-      const data = await loadSet(r.set);
+      // The list and the map need the index only; the neighbours, three times its size, follow in the background.
+      const data = await loadIndex(r.set);
+      loadNb(r.set).catch(() => {});
       if (seq !== routeSeq) return;
       if (state.set !== r.set) {
         state.limit = PAGE;
@@ -202,6 +204,20 @@ async function route() {
   if (r.id == null) {
     showList();
     return;
+  }
+  if (!state.data.nb) {
+    // Opened straight on a graph, or faster than the neighbours arrived: the graph has to wait for them.
+    const timer = setTimeout(() => { if (seq === routeSeq) showStatus('loading'); }, 150);
+    try {
+      await loadNb(r.set);
+      if (seq !== routeSeq) return;
+    } catch (err) {
+      console.error(err);
+      if (seq === routeSeq) showStatus('error');
+      return;
+    } finally {
+      clearTimeout(timer);
+    }
   }
   const p = posOfId(state.data.index, r.id);
   if (p < 0) {
@@ -515,8 +531,7 @@ function renderMapCard() {
   const en = index.en[p];
 
   const head = el('div', 'map-card-head');
-  const thumb = el('div', 'map-card-thumb');
-  thumb.hidden = true;
+  const thumb = el('div', 'map-card-thumb');   // its space is kept from the start, so nothing jumps when the picture arrives
   const titles = el('div', 'titles');
   titles.append(el('h2', 'map-card-title', ka || en || `#${index.id[p]}`));
   const sub = [];
@@ -545,23 +560,23 @@ function renderMapCard() {
   const set = state.set;
   const current = () => state.mapSel === p && state.set === set && card.contains(head);
   const credits = el('div', 'map-card-credits');
-  loadDetail(set, p).then((d) => {
+  loadCardOf(set, p).then((d) => {
     if (!current()) return;
     const badge = imdbBadge(d);
     if (badge) titles.append(badge);
     const src = thumbUrl(d.img);
-    if (!src) return;
+    if (!src) {
+      thumb.hidden = true;
+      return;
+    }
     const img = new Image();
     img.alt = '';
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
-    img.addEventListener('load', () => {
-      if (!current()) return;
-      thumb.replaceChildren(img);
-      thumb.hidden = false;
-    });
+    img.addEventListener('load', () => { if (current()) thumb.replaceChildren(img); });
+    img.addEventListener('error', () => { if (current()) thumb.hidden = true; });
     img.src = src;
-  }, () => {});
+  }, () => { if (current()) thumb.hidden = true; });
   loadPeople(set).then((people) => {
     if (!current()) return;
     const line = (label, names) => {
@@ -619,6 +634,7 @@ function showMap() {
   $('map-note').hidden = true;
   const seq = mapSeq;
   const set = state.set;
+  loadCard(set).catch(() => {});   // warm the card data while the map is drawn
   mapStatus(null);
   const timer = setTimeout(() => { if (seq === mapSeq) mapStatus('loading'); }, 150);
   loadXY(set).then((xy) => {
@@ -652,7 +668,7 @@ function showMap() {
 // ---- graph ----------------------------------------------------------------
 
 function available(p) {
-  const list = state.data.nb.n[p];
+  const list = state.data.nb ? state.data.nb.n[p] : null;
   return Math.min(COUNT_MAX, Array.isArray(list) ? list.length : 0);
 }
 

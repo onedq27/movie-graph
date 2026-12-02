@@ -209,18 +209,33 @@ export function showPanel(root, o) {
 
     const src = posterUrl(d.img);
     if (src) {
-      const img = new Image();
-      img.alt = '';
-      img.decoding = 'async';
-      img.referrerPolicy = 'no-referrer';
+      const picture = (url, onLoad) => {
+        const img = new Image();
+        img.alt = '';
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('load', () => { if (alive()) onLoad(img); });
+        img.src = url;
+        return img;
+      };
+      let sharp = false;
       // A broken or unreachable poster simply never shows: the box stays hidden.
-      img.addEventListener('load', () => {
-        if (!alive()) return;
+      const full = picture(src, (img) => {
+        sharp = true;
         poster.replaceChildren(img);
         poster.hidden = false;
       });
-      img.addEventListener('error', () => { if (alive()) poster.hidden = true; });
-      img.src = src;
+      full.addEventListener('error', () => { if (alive() && !poster.firstChild) poster.hidden = true; });
+      // The small rendition (often already cached by the map's card) stands in until the large one is there.
+      const small = thumbUrl(d.img);
+      if (small !== src) {
+        picture(small, (img) => {
+          if (sharp) return;
+          img.className = 'poster-preview';
+          poster.replaceChildren(img);
+          poster.hidden = false;
+        });
+      }
     }
   }
 

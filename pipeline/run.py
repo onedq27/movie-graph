@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from pipeline import layout, similarity
-from pipeline.export import SETS, export
+from pipeline.export import SETS, content_tag, export
 from pipeline.extract import load_items
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -79,14 +79,15 @@ def main(argv=None) -> int:
     export(items_by_set, nb_by_set, args.out, version)
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     meta["source"] = source
-    meta_path.write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     for kind, part in items_by_set.items():
         # Same order as {set}.index.json: position = index after sorting by id.
         order = sorted(range(len(part)), key=lambda i: part[i].id)
         xy = xy_by_set[kind]
-        (args.out / f"{kind}.xy.json").write_text(json.dumps(
-            {"x": [int(xy[i][0]) for i in order], "y": [int(xy[i][1]) for i in order]},
-            separators=(",", ":")), encoding="utf-8")
+        data = json.dumps({"x": [int(xy[i][0]) for i in order], "y": [int(xy[i][1]) for i in order]},
+                          separators=(",", ":")).encode("utf-8")
+        (args.out / f"{kind}.xy.json").write_bytes(data)
+        meta["files"][f"{kind}.xy.json"] = content_tag(data)
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
     print(f"model: {similarity.MODEL}, text: description + {similarity.TITLE_WEIGHT} * title, "
           f"score = {similarity.W_PLOT} * plot + {similarity.W_GENRE} * genre")

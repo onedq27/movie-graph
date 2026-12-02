@@ -44,14 +44,14 @@ function world() {
     keys: async () => [...stores.keys()],
     delete: async (name) => stores.delete(name),
   };
-  const net = { deployed: null, online: true, hits: [] };
+  const net = { deployed: null, online: true, hits: [], meta: { version: 'data1' } };
   // Like GitHub Pages: the query string is ignored, the current deploy answers.
   const fetch = async (input) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
     if (!net.online) throw new TypeError('offline');
     net.hits.push(url.pathname.replace('/app/', '') + url.search);
     const rel = url.pathname.replace('/app/', '') || 'index.html';
-    if (rel === 'data/meta.json') return new FakeResponse(JSON.stringify({ version: 'data1' }));
+    if (rel === 'data/meta.json') return new FakeResponse(JSON.stringify(net.meta));
     if (rel === 'index.html') {
       const page = '<link rel="stylesheet" href="css/app.css"><script src="js/main.js"></script>';
       return new FakeResponse(net.deployed === 'dev' ? page : stampHtml(page, net.deployed));
@@ -179,4 +179,54 @@ test('unstamped (local development): shell files are refreshed on every load', a
   w.net.deployed = 'dev2';                                   // the file was edited
   assert.equal(await sw.get('css/app.css'), 'css/app.css@dev');    // cached copy now…
   assert.equal(await sw.get('css/app.css'), 'css/app.css@dev2');   // …the edit on the next load
+});
+
+// ---- data files -------------------------------------------------------------
+
+const dataKeys = (w) => [...w.stores.get('data-v1').map.keys()].map((k) => k.replace(BASE, '')).filter((k) => k !== 'data/meta.json').sort();
+
+test('a new export only drops the data files whose content changed', async () => {
+  const w = world();
+  w.net.deployed = 'aaa';
+  w.net.meta = { version: 'day1', files: { 'movie.index.json': 'i1', 'movie.d.0.json': 'd0', 'movie.d.1.json': 'd1' } };
+  const sw = await w.worker('aaa');
+  await sw.get('data/meta.json');
+  await sw.get('data/movie.index.json?v=i1');
+  await sw.get('data/movie.d.0.json?v=d0');
+  await sw.get('data/movie.d.1.json?v=d1');
+  assert.deepEqual(dataKeys(w), ['data/movie.d.0.json?v=d0', 'data/movie.d.1.json?v=d1', 'data/movie.index.json?v=i1']);
+
+  // next day: one new title changed the index and the last chunk only
+  w.net.meta = { version: 'day2', files: { 'movie.index.json': 'i2', 'movie.d.0.json': 'd0', 'movie.d.1.json': 'd1b' } };
+  await sw.get('data/meta.json');
+  assert.deepEqual(dataKeys(w), ['data/movie.d.0.json?v=d0']);
+
+  w.net.hits.length = 0;
+  await sw.get('data/movie.d.0.json?v=d0');
+  assert.deepEqual(w.net.hits, [], 'the unchanged file is served from the cache');
+});
+
+test('an export without content tags is still cleaned up by its version', async () => {
+  const w = world();
+  w.net.deployed = 'aaa';
+  const sw = await w.worker('aaa');
+  await sw.get('data/meta.json');
+  await sw.get('data/movie.index.json?v=data1');
+  w.net.meta = { version: 'data2' };
+  await sw.get('data/meta.json');
+  assert.deepEqual(dataKeys(w), []);
+  await sw.get('data/movie.index.json?v=data2');
+  assert.deepEqual(dataKeys(w), ['data/movie.index.json?v=data2']);
+});
+
+test('a file the new export does not list at all is dropped', async () => {
+  const w = world();
+  w.net.deployed = 'aaa';
+  w.net.meta = { version: 'day1', files: { 'movie.d.0.json': 'd0', 'movie.d.9.json': 'd9' } };
+  const sw = await w.worker('aaa');
+  await sw.get('data/meta.json');
+  await sw.get('data/movie.d.9.json?v=d9');
+  w.net.meta = { version: 'day2', files: { 'movie.d.0.json': 'd0' } };
+  await sw.get('data/meta.json');
+  assert.deepEqual(dataKeys(w), []);
 });
